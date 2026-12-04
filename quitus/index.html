@@ -40,7 +40,7 @@ button:focus-visible,input:focus-visible,label:focus-within{outline:3px solid va
 <header class="top"><div class="wrap">
   <span class="tag">Sans pub · vos photos restent sur le téléphone</span>
   <h1>Quitus d'intervention</h1>
-  <p>Photo de la feuille → PDF propre → envoi par message. <small style="opacity:.7">v5</small></p>
+  <p>Photo de la feuille → PDF propre → envoi par message. <small style="opacity:.7">v6</small></p>
 </div></header>
 
 <style>
@@ -187,7 +187,7 @@ button:focus-visible,input:focus-visible,label:focus-within{outline:3px solid va
 {
 const $=s=>document.querySelector(s);
 const pages=[];let mode='doc',lvl=0,ready=null,ver=0;
-const dirty=()=>{ver++;ready=null;setSend();clearTimeout(prepT);if(pages.length)prepT=setTimeout(prepare,400)};
+const dirty=()=>{ver++;ready=null;setSend();clearTimeout(prepT);if(pages.length)prepT=setTimeout(prepare,80)};
 let prepT=0;
 try{mode=localStorage.getItem('quitus-mode')||'doc';lvl=+(localStorage.getItem('quitus-lvl')||0)||0}catch(e){}
 $('#lvl').value=lvl;
@@ -208,7 +208,7 @@ async function load(file){
   if(!im&&window.createImageBitmap)im=await createImageBitmap(file);
   if(!im)throw new Error('image illisible');
   const iw=im.naturalWidth||im.width,ih=im.naturalHeight||im.height;if(!iw||!ih)throw new Error('image vide');
-  const k=Math.min(1,2000/Math.max(iw,ih));
+  const k=Math.min(1,1600/Math.max(iw,ih));
   const c=cv(Math.max(1,Math.round(iw*k)),Math.max(1,Math.round(ih*k)));
   ctx(c).drawImage(im,0,0,c.width,c.height);if(im.close)im.close();return c;
 }
@@ -256,7 +256,7 @@ function solve(A,B){const n=B.length;
 function warp(src,q){
   const dd=(u,v)=>Math.hypot(u[0]-v[0],u[1]-v[1]);
   let W=Math.max(dd(q[0],q[1]),dd(q[3],q[2])),H=Math.max(dd(q[0],q[3]),dd(q[1],q[2]));
-  const k=Math.min(1,2000/Math.max(W,H));W=Math.max(16,Math.round(W*k));H=Math.max(16,Math.round(H*k));
+  const k=Math.min(1,1600/Math.max(W,H));W=Math.max(16,Math.round(W*k));H=Math.max(16,Math.round(H*k));
   const P=[[0,0],[W,0],[W,H],[0,H]],A=[],B=[];
   for(let i=0;i<4;i++){const[u,v]=P[i],[x,y]=q[i];A.push([u,v,1,0,0,0,-u*x,-v*x]);B.push(x);A.push([0,0,0,u,v,1,-u*y,-v*y]);B.push(y)}
   const m=solve(A,B),sw=src.width,sh=src.height,s=ctx(src).getImageData(0,0,sw,sh).data;
