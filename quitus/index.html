@@ -198,13 +198,16 @@ $('#client').addEventListener('input',showName);
 const cv=(w,h)=>{const c=document.createElement('canvas');c.width=w;c.height=h;return c};
 const ctx=c=>c.getContext('2d',{willReadFrequently:true});
 
+function readImg(file){return new Promise((ok,ko)=>{const u=URL.createObjectURL(file),i=new Image();
+  i.onload=()=>{ok(i);setTimeout(()=>URL.revokeObjectURL(u),2000)};i.onerror=()=>{URL.revokeObjectURL(u);ko(new Error('image illisible'))};i.src=u})}
 async function load(file){
-  const url=URL.createObjectURL(file);
-  try{const img=new Image();img.src=url;await img.decode();
-    const k=Math.min(1,2400/Math.max(img.naturalWidth,img.naturalHeight));
-    const c=cv(Math.round(img.naturalWidth*k),Math.round(img.naturalHeight*k));
-    ctx(c).drawImage(img,0,0,c.width,c.height);return c}
-  finally{URL.revokeObjectURL(url)}
+  let im=null;try{im=await readImg(file)}catch(e){}
+  if(!im&&window.createImageBitmap)im=await createImageBitmap(file);
+  if(!im)throw new Error('image illisible');
+  const iw=im.naturalWidth||im.width,ih=im.naturalHeight||im.height;if(!iw||!ih)throw new Error('image vide');
+  const k=Math.min(1,2000/Math.max(iw,ih));
+  const c=cv(Math.max(1,Math.round(iw*k)),Math.max(1,Math.round(ih*k)));
+  ctx(c).drawImage(im,0,0,c.width,c.height);if(im.close)im.close();return c;
 }
 
 /* ---- détection de la feuille ---- */
@@ -250,7 +253,7 @@ function solve(A,B){const n=B.length;
 function warp(src,q){
   const dd=(u,v)=>Math.hypot(u[0]-v[0],u[1]-v[1]);
   let W=Math.max(dd(q[0],q[1]),dd(q[3],q[2])),H=Math.max(dd(q[0],q[3]),dd(q[1],q[2]));
-  const k=Math.min(1,2400/Math.max(W,H));W=Math.max(16,Math.round(W*k));H=Math.max(16,Math.round(H*k));
+  const k=Math.min(1,2000/Math.max(W,H));W=Math.max(16,Math.round(W*k));H=Math.max(16,Math.round(H*k));
   const P=[[0,0],[W,0],[W,H],[0,H]],A=[],B=[];
   for(let i=0;i<4;i++){const[u,v]=P[i],[x,y]=q[i];A.push([u,v,1,0,0,0,-u*x,-v*x]);B.push(x);A.push([0,0,0,u,v,1,-u*y,-v*y]);B.push(y)}
   const m=solve(A,B),sw=src.width,sh=src.height,s=ctx(src).getImageData(0,0,sw,sh).data;
@@ -296,7 +299,8 @@ function render(p){
   x.save();x.translate(sw/2,sh/2);x.rotate(r*Math.PI/2);x.drawImage(s,-s.width/2,-s.height/2);x.restore();
   if(mode!=='raw')enhance(x,sw,sh);
 }
-const busy=f=>new Promise(r=>setTimeout(()=>{try{f()}finally{r()}},30));
+const busy=f=>new Promise((r,j)=>setTimeout(()=>{try{f();r()}catch(e){j(e)}},30));
+const safeRender=p=>{try{render(p)}catch(e){console.error(e);p.quad=null;p.warp=null;p.found=false;const m=mode;mode='raw';try{render(p)}finally{mode=m}}};
 
 const ico={rot:'<path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/>',left:'<path d="M15 5l-7 7 7 7"/>',del:'<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',crop:'<path d="M6 2v16h16M2 6h16v16"/>'};
 const svg=k=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">'+ico[k]+'</svg>';
@@ -313,7 +317,7 @@ function draw(){
     const t=document.createElement('div');t.className='tools';
     t.innerHTML='<button type="button" data-a="rot" aria-label="Pivoter la page '+(i+1)+'">'+svg('rot')+'</button>'+(i?'<button type="button" data-a="left" aria-label="Avancer la page '+(i+1)+'">'+svg('left')+'</button>':'')+'<button type="button" class="del" data-a="del" aria-label="Supprimer la page '+(i+1)+'">'+svg('del')+'</button>';
     t.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;const a=b.dataset.a;
-      if(a==='rot'){p.rot++;await busy(()=>render(p));dirty()}
+      if(a==='rot'){p.rot++;await busy(()=>safeRender(p));dirty()}
       else if(a==='left'){pages.splice(i,1);pages.splice(i-1,0,p);draw()}
       else{pages.splice(i,1);draw()}});
     card.append(n,th,t);g.append(card);
@@ -328,13 +332,16 @@ function draw(){
 
 async function add(files){
   for(const f of files){msg('Recherche de la feuille dans la photo…');
-    try{const src=await load(f);await busy(()=>{const q=detect(src);
-        const p={src,quad:q,found:!!q,auto:q,rot:0,warp:null,out:cv(1,1)};render(p);pages.push(p)});
-      const last=pages[pages.length-1];
-      if(!last.found)msg('Feuille pas trouvée automatiquement : touchez la page pour placer les coins.','err');else msg('')}
-    catch(e){msg('Impossible de lire cette image. Réessayez la photo.','err');draw();return}}
+    try{const src=await load(f);let q=null;
+      await busy(()=>{try{q=detect(src)}catch(e){console.error(e);q=null}});
+      const p={src,quad:q,found:!!q,auto:q,rot:0,warp:null,out:cv(1,1)};
+      await busy(()=>safeRender(p));pages.push(p);
+      msg(p.found?'':'Feuille pas trouvée automatiquement : touchez la page pour placer les coins.',p.found?'':'err')}
+    catch(e){msg('Problème avec cette photo ('+((e&&e.message)||e)+'). Réessayez ou dites-le à Claude.','err');draw();return}}
   draw();showName();
 }
+window.addEventListener('error',e=>msg('Erreur : '+(e.message||'inconnue'),'err'));
+window.addEventListener('unhandledrejection',e=>msg('Erreur : '+((e.reason&&e.reason.message)||e.reason||'inconnue'),'err'));
 
 /* ---- écran de recadrage ---- */
 let ep=null,eq=null,es=1;
@@ -371,13 +378,13 @@ $('#edFull').addEventListener('click',()=>{eq=full(ep.src);paintEd()});
 $('#edAuto').addEventListener('click',()=>{const q=ep.auto||detect(ep.src);if(q){eq=q.map(a=>a.slice());paintEd()}else msg('Pas de feuille détectée sur cette photo : placez les coins à la main.','err')});
 $('#edOk').addEventListener('click',async()=>{const p=ep;
   const isFull=eq.every((a,i)=>{const f=full(p.src)[i];return Math.abs(a[0]-f[0])<1&&Math.abs(a[1]-f[1])<1});
-  p.quad=isFull?null:eq;p.found=true;p.warp=null;closeEd();msg('Redressement de la feuille…');await busy(()=>render(p));msg('');draw()});
+  p.quad=isFull?null:eq;p.found=true;p.warp=null;closeEd();msg('Redressement de la feuille…');await busy(()=>safeRender(p));msg('');draw()});
 window.addEventListener('resize',()=>{if(ep)layEd()});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&ep)closeEd()});
 
 $('#cam').addEventListener('click',()=>$('#fCam').click());
 for(const id of ['#fCam','#fGal'])$(id).addEventListener('change',e=>{const f=[...e.target.files];e.target.value='';if(f.length)add(f)});
-const rerender=async()=>{msg('Mise à jour…');await busy(()=>pages.forEach(render));msg('');draw()};
+const rerender=async()=>{msg('Mise à jour…');await busy(()=>pages.forEach(safeRender));msg('');draw()};
 document.querySelectorAll('.seg button').forEach(b=>b.addEventListener('click',()=>{
   mode=b.dataset.m;try{localStorage.setItem('quitus-mode',mode)}catch(e){}rerender()}));
 $('#lvl').addEventListener('change',e=>{lvl=+e.target.value;try{localStorage.setItem('quitus-lvl',lvl)}catch(_){}rerender()});
