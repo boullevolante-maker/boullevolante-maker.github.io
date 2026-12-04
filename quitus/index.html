@@ -40,7 +40,7 @@ button:focus-visible,input:focus-visible,label:focus-within{outline:3px solid va
 <header class="top"><div class="wrap">
   <span class="tag">Sans pub · vos photos restent sur le téléphone</span>
   <h1>Quitus d'intervention</h1>
-  <p>Photo de la feuille → PDF propre → envoi par message. <small style="opacity:.7">v9</small></p>
+  <p>Photo de la feuille → PDF propre → envoi par message. <small style="opacity:.7">v10</small></p>
 </div></header>
 
 <style>
@@ -294,6 +294,63 @@ function quadOf(lab,id,w,h){const pts=[];
     if(A0===undefined)continue;
     const q=[A0,B1,A1,B0].map(j=>[pts[j],pts[j+1]]),ar=qArea(q);if(ar>ba){ba=ar;best=q}}
   return best?order(best):null}
+/* ---- bords de la feuille (lignes droites) ---- */
+function blur3(g,w,h){const t=new Float32Array(g.length),o=new Float32Array(g.length);
+  for(let y=0;y<h;y++){const r=y*w;for(let x=0;x<w;x++){const a=x>0?x-1:0,b=x<w-1?x+1:w-1;t[r+x]=(g[r+a]+g[r+x]+g[r+b])/3}}
+  for(let y=0;y<h;y++){const a=(y>0?y-1:0)*w,b=(y<h-1?y+1:h-1)*w,r=y*w;for(let x=0;x<w;x++)o[r+x]=(t[a+x]+t[r+x]+t[b+x])/3}
+  return o}
+function edgeData(d,w,h){
+  const n=w*h,g=new Float32Array(n);
+  for(let i=0,j=0;i<n;i++,j+=4)g[i]=.299*d[j]+.587*d[j+1]+.114*d[j+2];
+  const b=blur3(blur3(g,w,h),w,h),mag=new Float32Array(n),ang=new Float32Array(n),hs=new Uint32Array(256);
+  for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){const i=y*w+x;
+    const gx=b[i-w+1]+2*b[i+1]+b[i+w+1]-b[i-w-1]-2*b[i-1]-b[i+w-1],gy=b[i+w-1]+2*b[i+w]+b[i+w+1]-b[i-w-1]-2*b[i-w]-b[i-w+1];
+    const m=Math.hypot(gx,gy);mag[i]=m;ang[i]=((Math.atan2(gy,gx)*57.29578)+360)%180;hs[Math.min(255,m/4|0)]++}
+  let acc=0,p=255;for(;p>0;p--){acc+=hs[p];if(acc>=n*.1)break}
+  const T=Math.max(16,p*4),E=new Uint8Array(n),M=[0,1,2,3].map(()=>new Uint8Array(n));
+  for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){const i=y*w+x,m=mag[i];if(m<T)continue;const a=ang[i];
+    const o=a<22.5||a>=157.5?1:a<67.5?w+1:a<112.5?w:w-1;
+    if(m<mag[i-o]||m<mag[i+o])continue;E[i]=1;M[Math.round(a/45)%4][i]=1}
+  for(const k of [0,1,2,3]){let m=M[k];
+    for(let r=0;r<2;r++){const o=new Uint8Array(n);
+      for(let y=0;y<h;y++)for(let x=0;x<w;x++){const i=y*w+x;o[i]=m[i]|(x>0?m[i-1]:0)|(x<w-1?m[i+1]:0)|(y>0?m[i-w]:0)|(y<h-1?m[i+w]:0)}m=o}
+    M[k]=m}
+  return {b,E,ang,M,w,h}}
+function houghQuads(ed){
+  const {E,ang,w,h}=ed,n=w*h,RB=2,D=Math.ceil(Math.hypot(w,h)/RB),R=2*D+1,acc=new Float32Array(180*R),cs=new Float32Array(180),sn=new Float32Array(180);
+  for(let t=0;t<180;t++){cs[t]=Math.cos(t/57.29578);sn[t]=Math.sin(t/57.29578)}
+  for(let i=0;i<n;i++){if(!E[i])continue;const x=i%w,y=(i/w)|0,a=Math.round(ang[i]);
+    for(let dt=-4;dt<=4;dt++){const t=(a+dt+180)%180;acc[t*R+Math.round((x*cs[t]+y*sn[t])/RB)+D]++}}
+  const minV=Math.min(w,h)*.08,pk=[];
+  for(let t=0;t<180;t++)for(let r=1;r<R-1;r++){const v=acc[t*R+r];if(v<minV)continue;let mx=true;
+    for(let dt=-2;dt<=2&&mx;dt++){const tt=t+dt;if(tt<0||tt>179)continue;for(let dr=-2;dr<=2;dr++){const rr=r+dr;if(rr<0||rr>=R)continue;if(acc[tt*R+rr]>v){mx=false;break}}}
+    if(mx)pk.push([v,t,(r-D)*RB])}
+  pk.sort((a,b)=>b[0]-a[0]);
+  const same=(a,b)=>{const dt=Math.abs(a[1]-b[1]);return dt<6?Math.abs(a[2]-b[2])<8:180-dt<6?Math.abs(a[2]+b[2])<8:false};
+  const L=[];for(const p of pk){if(L.length>=30)break;if(!L.some(q=>same(p,q)))L.push(p)}
+  const H=L.filter(l=>l[1]>=45&&l[1]<135).slice(0,10).concat([[0,90,1],[0,90,h-2]]),V=L.filter(l=>l[1]<45||l[1]>=135).slice(0,10).concat([[0,0,1],[0,0,w-2]]);
+  const X=(a,b)=>{const c1=cs[a[1]],s1=sn[a[1]],c2=cs[b[1]],s2=sn[b[1]],det=c1*s2-s1*c2;if(Math.abs(det)<1e-3)return null;
+    return [(a[2]*s2-s1*b[2])/det,(c1*b[2]-a[2]*c2)/det]};
+  const out=[],mx=w*.06,my=h*.06,inb=p=>p&&p[0]>-mx&&p[0]<w+mx&&p[1]>-my&&p[1]<h+my;
+  for(let i=0;i<H.length;i++)for(let j=i+1;j<H.length;j++)for(let k=0;k<V.length;k++)for(let l=k+1;l<V.length;l++){
+    const q=[X(H[i],V[k]),X(H[i],V[l]),X(H[j],V[l]),X(H[j],V[k])];if(!q.every(inb))continue;
+    const o=order(q);if(shapeOk(o))out.push(o)}
+  return out}
+function sideScore(q,ed){
+  const {b,M,w,h}=ed;let real=0;const cx=(q[0][0]+q[1][0]+q[2][0]+q[3][0])/4,cy=(q[0][1]+q[1][1]+q[2][1]+q[3][1])/4,N=40;let tot=0,mn=9;
+  for(let s=0;s<4;s++){const A=q[s],B=q[(s+1)%4],dx=B[0]-A[0],dy=B[1]-A[1],Ln=Math.hypot(dx,dy)||1;let nx=-dy/Ln,ny=dx/Ln;
+    if((cx-A[0])*nx+(cy-A[1])*ny<0){nx=-nx;ny=-ny}
+    const k=Math.round((((Math.atan2(ny,nx)*57.29578)+360)%180)/45)%4,Mk=M[k];
+    let hit=0,bd=0,ci=0,co=0,c=0;
+    for(let m=0;m<N;m++){const t=.06+.88*m/(N-1),x=A[0]+dx*t,y=A[1]+dy*t,xi=Math.round(x),yi=Math.round(y);
+      if(xi<3||yi<3||xi>w-4||yi>h-4){hit++;bd++;continue}
+      if(Mk[yi*w+xi])hit++;
+      const ix=Math.round(x+nx*4),iy=Math.round(y+ny*4),ox=Math.round(x-nx*4),oy=Math.round(y-ny*4);
+      if(ix>=0&&iy>=0&&ix<w&&iy<h&&ox>=0&&oy>=0&&ox<w&&oy<h){ci+=b[iy*w+ix];co+=b[oy*w+ox];c++}}
+    if(bd>N*.5){tot+=.5;continue}
+    const con=!c?1:Math.min(1,Math.max(.25,Math.abs(ci-co)/c/12)),sc=hit/N*con;tot+=sc;if(sc<mn)mn=sc;if(sc>=.3)real++}
+  return {tot,mn,real}}
+
 function findQuad(d,w,h){
   const n=w*h,sc=new Uint8Array(n),hs=new Float64Array(256);
   for(let i=0,j=0;i<n;i++,j+=4){const r=d[j],g=d[j+1],b=d[j+2],mx=Math.max(r,g,b),mn=Math.min(r,g,b);
@@ -302,15 +359,20 @@ function findQuad(d,w,h){
   let sB=0,wB=0,bv=-1,th=128;
   for(let t=0;t<256;t++){wB+=hs[t];if(!wB)continue;const wF=n-wB;if(!wF)break;sB+=t*hs[t];
     const v=wB*wF*(sB/wB-(sum-sB)/wF)**2;if(v>bv){bv=v;th=t}}
-  let best=null;
+  const cands=[];
   for(const t of [th,th+20,th-20,th+40]){if(t<8||t>247)continue;
     let m=new Uint8Array(n);for(let i=0;i<n;i++)m[i]=sc[i]>t?1:0;
     m=dilate(dilate(erode(erode(m,w,h),w,h),w,h),w,h);fillHoles(m,w,h);
     const L=largest(m,w,h);if(L.cnt<n*.1)continue;
     const q=quadOf(L.lab,L.id,w,h);if(!q||!shapeOk(q))continue;
     const ar=qArea(q);if(ar<n*.1||ar>n*.985)continue;
-    const fill=L.cnt/ar;if(fill<.86||fill>1.12)continue;
-    const s=ar/n+.3*Math.min(fill,1);if(!best||s>best.s)best={q,s}}
+    const fill=L.cnt/ar;if(fill<.8||fill>1.15)continue;cands.push(q)}
+  const ed=edgeData(d,w,h);
+  try{for(const q of houghQuads(ed))cands.push(q)}catch(e){console.error(e)}
+  let best=null;
+  for(const q of cands){const ar=qArea(q)/n;if(ar<.12||ar>.985)continue;
+    const s=sideScore(q,ed);if(s.real<2||s.mn<.22||s.tot<2)continue;
+    const v=s.tot+2.2*ar;if(!best||v>best.s)best={q,s:v}}
   return best}
 function detect(src){
   const k=Math.min(1,420/Math.max(src.width,src.height)),w=Math.max(16,Math.round(src.width*k)),h=Math.max(16,Math.round(src.height*k));
@@ -508,7 +570,7 @@ async function openCam(){
   try{const tr=stream.getVideoTracks()[0];if(caps.zoom)await tr.applyConstraints({advanced:[{zoom:caps.zoom.min}]})}catch(e){}
   torch=false;$('#cTorch').setAttribute('aria-pressed','false');$('#cTorch').style.visibility=caps.torch?'visible':'hidden';
   camHist=[];lastQ=null;camBusy=false;setStat('Visez toute la feuille',0);drawOvl(null);
-  clearInterval(camLoop);camLoop=setInterval(tick,120);
+  clearInterval(camLoop);camLoop=setInterval(tick,150);
 }
 function closeCam(){clearInterval(camLoop);camLoop=0;if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}
   $('#vid').srcObject=null;$('#camv').hidden=true;if($('#ed').hidden)document.body.style.overflow=''}
@@ -520,7 +582,7 @@ function drawOvl(q,vw,vh){const c=$('#ovl'),ew=c.clientWidth,eh=c.clientHeight,d
   x.fillStyle='rgba(255,212,0,.2)';x.fill();x.lineWidth=4;x.lineJoin='round';x.strokeStyle='#ffd400';x.stroke()}
 function tick(){
   const v=$('#vid'),vw=v.videoWidth,vh=v.videoHeight;if(!vw||camBusy||!stream)return;
-  const k=Math.min(1,220/Math.max(vw,vh)),w=Math.round(vw*k),h=Math.round(vh*k);
+  const k=Math.min(1,200/Math.max(vw,vh)),w=Math.round(vw*k),h=Math.round(vh*k);
   if(fr.width!==w||fr.height!==h){fr.width=w;fr.height=h}
   const x=ctx(fr);x.drawImage(v,0,0,w,h);
   let r=null;try{r=findQuad(x.getImageData(0,0,w,h).data,w,h)}catch(e){}
@@ -530,7 +592,7 @@ function tick(){
   const mv=lastQ?Math.max(...q.map((p,i)=>Math.hypot(p[0]-lastQ[i][0],p[1]-lastQ[i][1]))):1e9;lastQ=q;
   if(mv<Math.hypot(vw,vh)*.018)camHist.push(q);else camHist=[q];
   if(!$('#cAuto').checked){setStat('Feuille trouvée : appuyez sur le bouton blanc',0);return}
-  const need=7,pr=Math.min(1,camHist.length/need);
+  const need=6,pr=Math.min(1,camHist.length/need);
   setStat(pr<1?'Ne bougez plus…':'Photo !',pr);
   if(camHist.length>=need)shoot();
 }
