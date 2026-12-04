@@ -40,7 +40,7 @@ button:focus-visible,input:focus-visible,label:focus-within{outline:3px solid va
 <header class="top"><div class="wrap">
   <span class="tag">Sans pub · vos photos restent sur le téléphone</span>
   <h1>Quitus d'intervention</h1>
-  <p>Photo de la feuille → PDF propre → envoi par message. <small style="opacity:.7">v7</small></p>
+  <p>Photo de la feuille → PDF propre → envoi par message. <small style="opacity:.7">v8</small></p>
 </div></header>
 
 <style>
@@ -59,7 +59,7 @@ button:focus-visible,input:focus-visible,label:focus-within{outline:3px solid va
   <section class="shoot">
     <button class="cam" id="cam" type="button">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M3 8h4l2-3h6l2 3h4v12H3z"/><circle cx="12" cy="13.5" r="3.8"/></svg>
-      <span id="camTxt">Prendre la feuille en photo</span>
+      <span id="camTxt">Scanner la feuille</span>
     </button>
     <input class="vis" id="fCam" type="file" accept="image/*" capture="environment" aria-hidden="true" tabindex="-1">
     <input class="vis" id="fGal" type="file" accept="image/*" multiple aria-hidden="true" tabindex="-1">
@@ -160,6 +160,44 @@ button:focus-visible,input:focus-visible,label:focus-within{outline:3px solid va
 </div>
 
 <style>
+.camv{position:fixed;inset:0;z-index:30;background:#000;color:#fff;overflow:hidden}
+.camv[hidden]{display:none}
+.camv video,.camv canvas{position:absolute;inset:0;width:100%;height:100%}
+.camv video{object-fit:cover}
+.ctop{position:absolute;left:0;right:0;top:0;padding:calc(12px + env(safe-area-inset-top)) 12px 18px;display:flex;align-items:flex-start;gap:10px;background:linear-gradient(rgba(0,0,0,.6),transparent)}
+.cbtn{width:48px;height:48px;border-radius:50%;background:rgba(0,0,0,.45);color:#fff;display:grid;place-items:center;padding:0;flex:none}
+.cbtn svg{width:24px;height:24px}
+.cbtn[aria-pressed=true]{background:#ffd400;color:#0f1a33}
+.cmid{flex:1;text-align:center}
+.cmid p{margin:6px 0 8px;font-weight:600;font-size:17px;text-shadow:0 1px 3px rgba(0,0,0,.7)}
+.cprog{height:6px;border-radius:3px;background:rgba(255,255,255,.25);overflow:hidden;max-width:200px;margin:0 auto}
+.cprog i{display:block;height:100%;width:0;background:#ffd400;transition:width .12s linear}
+.cbot{position:absolute;left:0;right:0;bottom:0;padding:18px 20px calc(22px + env(safe-area-inset-bottom));display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:10px;background:linear-gradient(transparent,rgba(0,0,0,.65))}
+.cauto{display:flex;align-items:center;gap:8px;font-weight:600;font-size:15px;min-height:44px;cursor:pointer}
+.cauto input{width:22px;height:22px;accent-color:#ffd400;flex:none}
+.shot{width:78px;height:78px;border-radius:50%;background:#fff;border:5px solid #0b1120;box-shadow:0 0 0 4px #fff}
+.shot:active{transform:scale(.94)}
+.flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none}
+.flash.go{animation:fl .35s ease-out}
+@keyframes fl{from{opacity:.9}to{opacity:0}}
+</style>
+<div class="camv" id="camv" hidden role="dialog" aria-modal="true" aria-label="Scanner la feuille">
+  <video id="vid" playsinline muted autoplay></video>
+  <canvas id="ovl"></canvas>
+  <div class="ctop">
+    <button type="button" class="cbtn" id="cClose" aria-label="Fermer la caméra"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    <div class="cmid"><p id="cStat">Visez toute la feuille</p><div class="cprog"><i id="cBar"></i></div></div>
+    <button type="button" class="cbtn" id="cTorch" aria-label="Lampe" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg></button>
+  </div>
+  <div class="cbot">
+    <label class="cauto"><input type="checkbox" id="cAuto" checked> Photo auto</label>
+    <button type="button" class="shot" id="cShot" aria-label="Prendre la photo"></button>
+    <span></span>
+  </div>
+  <div class="flash" id="cFlash"></div>
+</div>
+
+<style>
 .ed{position:fixed;inset:0;z-index:20;background:#0b1120;color:#fff;display:flex;flex-direction:column}
 .ed[hidden]{display:none}
 .edtop{padding:14px 16px 6px;text-align:center}
@@ -219,35 +257,66 @@ async function load(file){
 /* ---- détection de la feuille ---- */
 function erode(m,w,h){const o=new Uint8Array(m.length);
   for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){const i=y*w+x;o[i]=m[i]&m[i-1]&m[i+1]&m[i-w]&m[i+w]}return o}
-function detect(src){
-  const k=Math.min(1,380/Math.max(src.width,src.height)),w=Math.max(16,Math.round(src.width*k)),h=Math.max(16,Math.round(src.height*k));
-  const c=cv(w,h),x=ctx(c);x.drawImage(src,0,0,w,h);
-  const d=x.getImageData(0,0,w,h).data,n=w*h,sc=new Uint8Array(n),hs=new Float64Array(256);
+function dilate(m,w,h){const o=new Uint8Array(m.length);
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){const i=y*w+x;o[i]=m[i]|(x>0?m[i-1]:0)|(x<w-1?m[i+1]:0)|(y>0?m[i-w]:0)|(y<h-1?m[i+w]:0)}return o}
+function fillHoles(m,w,h){const n=w*h,r=new Uint8Array(n),st=new Int32Array(n);let sp=0;
+  const push=i=>{if(!m[i]&&!r[i]){r[i]=1;st[sp++]=i}};
+  for(let x=0;x<w;x++){push(x);push(n-w+x)}for(let y=0;y<h;y++){push(y*w);push(y*w+w-1)}
+  while(sp){const p=st[--sp],x=p%w;if(x>0)push(p-1);if(x<w-1)push(p+1);if(p>=w)push(p-w);if(p<n-w)push(p+w)}
+  for(let i=0;i<n;i++)if(!m[i]&&!r[i])m[i]=1}
+function largest(m,w,h){const n=w*h,lab=new Int32Array(n),st=new Int32Array(n);let id=0,bid=0,bn=0;
+  for(let i=0;i<n;i++){if(!m[i]||lab[i])continue;id++;let sp=0,c=0;st[sp++]=i;lab[i]=id;
+    while(sp){const p=st[--sp];c++;const x=p%w;
+      if(x>0&&m[p-1]&&!lab[p-1]){lab[p-1]=id;st[sp++]=p-1}
+      if(x<w-1&&m[p+1]&&!lab[p+1]){lab[p+1]=id;st[sp++]=p+1}
+      if(p>=w&&m[p-w]&&!lab[p-w]){lab[p-w]=id;st[sp++]=p-w}
+      if(p<n-w&&m[p+w]&&!lab[p+w]){lab[p+w]=id;st[sp++]=p+w}}
+    if(c>bn){bn=c;bid=id}}
+  return {lab,id:bid,cnt:bn}}
+const qArea=q=>Math.abs(q.reduce((s,p,i)=>{const o=q[(i+1)%4];return s+p[0]*o[1]-o[0]*p[1]},0))/2;
+function order(q){const cx=q.reduce((s,p)=>s+p[0],0)/4,cy=q.reduce((s,p)=>s+p[1],0)/4;
+  q=q.slice().sort((a,b)=>Math.atan2(a[1]-cy,a[0]-cx)-Math.atan2(b[1]-cy,b[0]-cx));
+  let k=0;for(let i=1;i<4;i++)if(q[i][0]+q[i][1]<q[k][0]+q[k][1])k=i;return q.slice(k).concat(q.slice(0,k))}
+function shapeOk(q){let sg=0;
+  for(let i=0;i<4;i++){const a=q[(i+3)%4],b=q[i],c=q[(i+1)%4],ux=a[0]-b[0],uy=a[1]-b[1],vx=c[0]-b[0],vy=c[1]-b[1];
+    const lu=Math.hypot(ux,uy),lv=Math.hypot(vx,vy);if(lu<4||lv<4)return false;
+    const cos=(ux*vx+uy*vy)/(lu*lv);if(Math.abs(cos)>.72)return false;
+    const cr=Math.sign(ux*vy-uy*vx);if(sg&&cr!==sg)return false;sg=cr}
+  return true}
+function quadOf(lab,id,w,h){const pts=[];
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){const i=y*w+x;if(lab[i]!==id)continue;
+    if(x===0||y===0||x===w-1||y===h-1||lab[i-1]!==id||lab[i+1]!==id||lab[i-w]!==id||lab[i+w]!==id)pts.push(x,y)}
+  let best=null,ba=0;
+  for(let t=0;t<90;t+=5){const r=t*Math.PI/180,c=Math.cos(r),s=Math.sin(r),ax=c-s,ay=s+c,bx=c+s,by=s-c;
+    let a0=1e9,a1=-1e9,b0=1e9,b1=-1e9,A0,A1,B0,B1;
+    for(let j=0;j<pts.length;j+=2){const x=pts[j],y=pts[j+1],pa=x*ax+y*ay,pb=x*bx+y*by;
+      if(pa<a0){a0=pa;A0=j}if(pa>a1){a1=pa;A1=j}if(pb<b0){b0=pb;B0=j}if(pb>b1){b1=pb;B1=j}}
+    if(A0===undefined)continue;
+    const q=[A0,B1,A1,B0].map(j=>[pts[j],pts[j+1]]),ar=qArea(q);if(ar>ba){ba=ar;best=q}}
+  return best?order(best):null}
+function findQuad(d,w,h){
+  const n=w*h,sc=new Uint8Array(n),hs=new Float64Array(256);
   for(let i=0,j=0;i<n;i++,j+=4){const r=d[j],g=d[j+1],b=d[j+2],mx=Math.max(r,g,b),mn=Math.min(r,g,b);
     let v=.299*r+.587*g+.114*b-1.3*(mx-mn);v=v<0?0:v>255?255:v|0;sc[i]=v;hs[v]++}
   let sum=0;for(let i=0;i<256;i++)sum+=i*hs[i];
-  let sB=0,wB=0,best=-1,th=128;
+  let sB=0,wB=0,bv=-1,th=128;
   for(let t=0;t<256;t++){wB+=hs[t];if(!wB)continue;const wF=n-wB;if(!wF)break;sB+=t*hs[t];
-    const v=wB*wF*(sB/wB-(sum-sB)/wF)**2;if(v>best){best=v;th=t}}
-  let m=new Uint8Array(n);for(let i=0;i<n;i++)m[i]=sc[i]>th?1:0;
-  m=erode(erode(m,w,h),w,h);
-  const lab=new Int32Array(n),st=new Int32Array(n);let id=0,bid=0,bn=0;
-  for(let i=0;i<n;i++){if(!m[i]||lab[i])continue;id++;let sp=0,cnt=0;st[sp++]=i;lab[i]=id;
-    while(sp){const p=st[--sp];cnt++;const px=p%w;
-      if(px>0&&m[p-1]&&!lab[p-1]){lab[p-1]=id;st[sp++]=p-1}
-      if(px<w-1&&m[p+1]&&!lab[p+1]){lab[p+1]=id;st[sp++]=p+1}
-      if(p>=w&&m[p-w]&&!lab[p-w]){lab[p-w]=id;st[sp++]=p-w}
-      if(p<n-w&&m[p+w]&&!lab[p+w]){lab[p+w]=id;st[sp++]=p+w}}
-    if(cnt>bn){bn=cnt;bid=id}}
-  if(bn<n*.12)return null;
-  let a=[1e9,0,0],b=[-1e9,0,0],e=[-1e9,0,0],f=[1e9,0,0];
-  for(let i=0;i<n;i++){if(lab[i]!==bid)continue;const px=i%w,py=(i/w)|0,s=px+py,df=px-py;
-    if(s<a[0])a=[s,px,py];if(s>b[0])b=[s,px,py];if(df>e[0])e=[df,px,py];if(df<f[0])f=[df,px,py]}
-  const q=[[a[1]-1,a[2]-1],[e[1]+1,e[2]-1],[b[1]+1,b[2]+1],[f[1]-1,f[2]+1]].map(([px,py])=>[Math.min(w,Math.max(0,px))/k,Math.min(h,Math.max(0,py))/k]);
-  const ar=Math.abs(q.reduce((s,p,i)=>{const o=q[(i+1)%4];return s+p[0]*o[1]-o[0]*p[1]},0))/2;
-  const full=src.width*src.height;
-  if(ar<full*.15||ar>full*.97)return null;
-  return q;
+    const v=wB*wF*(sB/wB-(sum-sB)/wF)**2;if(v>bv){bv=v;th=t}}
+  let best=null;
+  for(const t of [th,th+20,th-20,th+40]){if(t<8||t>247)continue;
+    let m=new Uint8Array(n);for(let i=0;i<n;i++)m[i]=sc[i]>t?1:0;
+    m=dilate(dilate(erode(erode(m,w,h),w,h),w,h),w,h);fillHoles(m,w,h);
+    const L=largest(m,w,h);if(L.cnt<n*.1)continue;
+    const q=quadOf(L.lab,L.id,w,h);if(!q||!shapeOk(q))continue;
+    const ar=qArea(q);if(ar<n*.1||ar>n*.985)continue;
+    const fill=L.cnt/ar;if(fill<.86||fill>1.12)continue;
+    const s=ar/n+.3*Math.min(fill,1);if(!best||s>best.s)best={q,s}}
+  return best}
+function detect(src){
+  const k=Math.min(1,420/Math.max(src.width,src.height)),w=Math.max(16,Math.round(src.width*k)),h=Math.max(16,Math.round(src.height*k));
+  const c=cv(w,h),x=ctx(c);x.drawImage(src,0,0,w,h);
+  const r=findQuad(x.getImageData(0,0,w,h).data,w,h);if(!r)return null;
+  return r.q.map(([px,py])=>[Math.min(src.width,Math.max(0,(px+.5)/k)),Math.min(src.height,Math.max(0,(py+.5)/k))]);
 }
 
 /* ---- redressement de la perspective ---- */
@@ -360,20 +429,24 @@ function draw(){
   const k=pages.length;
   $('#pages').classList.toggle('on',k>0);$('#empty').style.display=k?'none':'';
   $('#count').textContent=k+' page'+(k>1?'s':'');
-  $('#camTxt').textContent=k?'Ajouter une page':'Prendre la feuille en photo';
+  $('#camTxt').textContent=k?'Ajouter une page':'Scanner la feuille';
   $('#send').disabled=!k;$('.lvl').style.display=$('#fingRow').style.display=mode==='raw'?'none':'';
   document.querySelectorAll('.seg button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.m===mode));
 }
 
-async function add(files){
-  for(const f of files){msg('Recherche de la feuille dans la photo…');
-    try{const src=await load(f);let q=null;
-      await busy(()=>{try{q=detect(src)}catch(e){console.error(e);q=null}});
-      const p={src,quad:q,found:!!q,auto:q,rot:0,warp:null,clean:null,out:cv(1,1)};
-      await busy(()=>safeRender(p));pages.push(p);
-      msg(p.found?'':'Feuille pas trouvée automatiquement : touchez la page pour placer les coins.',p.found?'':'err')}
-    catch(e){msg('Problème avec cette photo ('+((e&&e.message)||e)+'). Réessayez ou dites-le à Claude.','err');draw();return}}
+async function addSrc(src,hint){
+  msg('Recherche de la feuille dans la photo…');let q=null;
+  await busy(()=>{try{q=detect(src)}catch(e){console.error(e);q=null}});
+  if(!q&&hint&&shapeOk(hint))q=hint;
+  const p={src,quad:q,found:!!q,auto:q,rot:0,warp:null,clean:null,out:cv(1,1)};
+  await busy(()=>safeRender(p));pages.push(p);
+  msg(p.found?'':'Feuille pas trouvée automatiquement : touchez la page pour placer les coins.',p.found?'':'err');
   draw();showName();
+}
+async function add(files){
+  for(const f of files){
+    try{msg('Recherche de la feuille dans la photo…');await addSrc(await load(f),null)}
+    catch(e){msg('Problème avec cette photo ('+((e&&e.message)||e)+'). Réessayez ou dites-le à Claude.','err');draw();return}}
 }
 window.addEventListener('error',e=>msg('Erreur : '+(e.message||'inconnue'),'err'));
 window.addEventListener('unhandledrejection',e=>msg('Erreur : '+((e.reason&&e.reason.message)||e.reason||'inconnue'),'err'));
@@ -417,7 +490,67 @@ $('#edOk').addEventListener('click',async()=>{const p=ep;
 window.addEventListener('resize',()=>{if(ep)layEd()});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&ep)closeEd()});
 
-$('#cam').addEventListener('click',()=>$('#fCam').click());
+/* ---- caméra en direct : cadre jaune + photo automatique ---- */
+let stream=null,camLoop=0,camHist=[],lastQ=null,camBusy=false,torch=false;
+const fr=cv(8,8);
+const camOk=()=>{try{return !!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia)&&window.isSecureContext&&window.self===window.top}catch(e){return false}};
+try{$('#cAuto').checked=localStorage.getItem('quitus-auto')!=='0'}catch(e){}
+$('#cAuto').addEventListener('change',e=>{camHist=[];try{localStorage.setItem('quitus-auto',e.target.checked?'1':'0')}catch(_){}});
+function setStat(t,p){$('#cStat').textContent=t;$('#cBar').style.width=Math.round((p||0)*100)+'%'}
+async function openCam(){
+  if(!camOk()){$('#fCam').click();return}
+  try{stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:2560},height:{ideal:1440}}})}
+  catch(e){stream=null;msg('Caméra en direct indisponible ('+((e&&e.name)||'erreur')+') : photo classique.','err');$('#fCam').click();return}
+  const v=$('#vid');v.srcObject=stream;$('#camv').hidden=false;document.body.style.overflow='hidden';
+  try{await v.play()}catch(e){}
+  let caps={};try{const tr=stream.getVideoTracks()[0];caps=tr.getCapabilities?tr.getCapabilities():{}}catch(e){}
+  torch=false;$('#cTorch').setAttribute('aria-pressed','false');$('#cTorch').style.visibility=caps.torch?'visible':'hidden';
+  camHist=[];lastQ=null;camBusy=false;setStat('Visez toute la feuille',0);drawOvl(null);
+  clearInterval(camLoop);camLoop=setInterval(tick,120);
+}
+function closeCam(){clearInterval(camLoop);camLoop=0;if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}
+  $('#vid').srcObject=null;$('#camv').hidden=true;document.body.style.overflow=''}
+function drawOvl(q,vw,vh){const c=$('#ovl'),ew=c.clientWidth,eh=c.clientHeight,dpr=Math.min(2,window.devicePixelRatio||1);
+  const W=Math.round(ew*dpr),H=Math.round(eh*dpr);if(c.width!==W||c.height!==H){c.width=W;c.height=H}
+  const x=c.getContext('2d');x.setTransform(dpr,0,0,dpr,0,0);x.clearRect(0,0,ew,eh);if(!q)return;
+  const s=Math.max(ew/vw,eh/vh),ox=(ew-vw*s)/2,oy=(eh-vh*s)/2;
+  x.beginPath();q.forEach((p,i)=>{const X=p[0]*s+ox,Y=p[1]*s+oy;i?x.lineTo(X,Y):x.moveTo(X,Y)});x.closePath();
+  x.fillStyle='rgba(255,212,0,.2)';x.fill();x.lineWidth=4;x.lineJoin='round';x.strokeStyle='#ffd400';x.stroke()}
+function tick(){
+  const v=$('#vid'),vw=v.videoWidth,vh=v.videoHeight;if(!vw||camBusy||!stream)return;
+  const k=Math.min(1,220/Math.max(vw,vh)),w=Math.round(vw*k),h=Math.round(vh*k);
+  if(fr.width!==w||fr.height!==h){fr.width=w;fr.height=h}
+  const x=ctx(fr);x.drawImage(v,0,0,w,h);
+  let r=null;try{r=findQuad(x.getImageData(0,0,w,h).data,w,h)}catch(e){}
+  const q=r?r.q.map(p=>[(p[0]+.5)/k,(p[1]+.5)/k]):null;
+  drawOvl(q,vw,vh);
+  if(!q||qArea(q)<vw*vh*.2){camHist=[];lastQ=q;setStat(q?'Approchez-vous de la feuille':'Cherchez la feuille…',0);return}
+  const mv=lastQ?Math.max(...q.map((p,i)=>Math.hypot(p[0]-lastQ[i][0],p[1]-lastQ[i][1]))):1e9;lastQ=q;
+  if(mv<Math.hypot(vw,vh)*.018)camHist.push(q);else camHist=[q];
+  if(!$('#cAuto').checked){setStat('Feuille trouvée : appuyez sur le bouton blanc',0);return}
+  const need=7,pr=Math.min(1,camHist.length/need);
+  setStat(pr<1?'Ne bougez plus…':'Photo !',pr);
+  if(camHist.length>=need)shoot();
+}
+async function shoot(){
+  const v=$('#vid'),vw=v.videoWidth,vh=v.videoHeight;if(!vw||camBusy)return;camBusy=true;
+  const c=cv(vw,vh);ctx(c).drawImage(v,0,0,vw,vh);
+  const hint=camHist.length?camHist[camHist.length-1]:lastQ;
+  const f=$('#cFlash');f.classList.remove('go');void f.offsetWidth;f.classList.add('go');
+  try{navigator.vibrate&&navigator.vibrate(40)}catch(e){}
+  setStat('Photo prise',1);setTimeout(closeCam,280);
+  const k=Math.min(1,1600/Math.max(vw,vh));let src=c;
+  if(k<1){src=cv(Math.round(vw*k),Math.round(vh*k));ctx(src).drawImage(c,0,0,src.width,src.height)}
+  await addSrc(src,hint?hint.map(p=>[p[0]*k,p[1]*k]):null);
+}
+$('#cClose').addEventListener('click',closeCam);
+$('#cShot').addEventListener('click',()=>shoot());
+$('#cTorch').addEventListener('click',async()=>{if(!stream)return;torch=!torch;
+  try{await stream.getVideoTracks()[0].applyConstraints({advanced:[{torch}]});$('#cTorch').setAttribute('aria-pressed',String(torch))}catch(e){torch=!torch}});
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&stream)closeCam()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&stream)closeCam()});
+
+$('#cam').addEventListener('click',openCam);
 for(const id of ['#fCam','#fGal'])$(id).addEventListener('change',e=>{const f=[...e.target.files];e.target.value='';if(f.length)add(f)});
 const rerender=async()=>{msg('Mise à jour…');await busy(()=>pages.forEach(safeRender));msg('');draw()};
 document.querySelectorAll('.seg button').forEach(b=>b.addEventListener('click',()=>{
