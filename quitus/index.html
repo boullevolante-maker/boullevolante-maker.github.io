@@ -40,7 +40,7 @@ button:focus-visible,input:focus-visible,label:focus-within{outline:3px solid va
 <header class="top"><div class="wrap">
   <span class="tag">Sans pub · vos photos restent sur le téléphone</span>
   <h1>Quitus d'intervention</h1>
-  <p>Photo de la feuille → PDF propre → envoi par message. <small style="opacity:.7">v8</small></p>
+  <p>Photo de la feuille → PDF propre → envoi par message. <small style="opacity:.7">v9</small></p>
 </div></header>
 
 <style>
@@ -163,7 +163,7 @@ button:focus-visible,input:focus-visible,label:focus-within{outline:3px solid va
 .camv{position:fixed;inset:0;z-index:30;background:#000;color:#fff;overflow:hidden}
 .camv[hidden]{display:none}
 .camv video,.camv canvas{position:absolute;inset:0;width:100%;height:100%}
-.camv video{object-fit:cover}
+.camv video{object-fit:contain}
 .ctop{position:absolute;left:0;right:0;top:0;padding:calc(12px + env(safe-area-inset-top)) 12px 18px;display:flex;align-items:flex-start;gap:10px;background:linear-gradient(rgba(0,0,0,.6),transparent)}
 .cbtn{width:48px;height:48px;border-radius:50%;background:rgba(0,0,0,.45);color:#fff;display:grid;place-items:center;padding:0;flex:none}
 .cbtn svg{width:24px;height:24px}
@@ -214,7 +214,7 @@ button:focus-visible,input:focus-visible,label:focus-within{outline:3px solid va
 .edbar .ok{background:#ffd400;color:#0f1a33;grid-column:1/-1;min-height:54px;font-size:18px}
 </style>
 <div class="ed" id="ed" hidden role="dialog" aria-modal="true" aria-label="Recadrer la feuille">
-  <div class="edtop"><b>Recadrer la feuille</b><p>Glissez les 4 ronds jaunes sur les coins du papier.</p></div>
+  <div class="edtop"><b>Vérifiez le cadrage</b><p>Les ronds jaunes doivent être sur les 4 coins du papier. Sinon, glissez-les.</p></div>
   <div class="stage" id="stage"><div class="box" id="box"><canvas id="edc"></canvas><svg id="eds"></svg></div></div>
   <div class="edbar">
     <button type="button" id="edAuto">Détection auto</button>
@@ -434,7 +434,7 @@ function draw(){
   document.querySelectorAll('.seg button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.m===mode));
 }
 
-async function addSrc(src,hint){
+async function addSrc(src,hint,check){
   msg('Recherche de la feuille dans la photo…');let q=null;
   await busy(()=>{try{q=detect(src)}catch(e){console.error(e);q=null}});
   if(!q&&hint&&shapeOk(hint))q=hint;
@@ -442,10 +442,11 @@ async function addSrc(src,hint){
   await busy(()=>safeRender(p));pages.push(p);
   msg(p.found?'':'Feuille pas trouvée automatiquement : touchez la page pour placer les coins.',p.found?'':'err');
   draw();showName();
+  if(check)openEd(p);
 }
 async function add(files){
   for(const f of files){
-    try{msg('Recherche de la feuille dans la photo…');await addSrc(await load(f),null)}
+    try{msg('Recherche de la feuille dans la photo…');await addSrc(await load(f),null,files.length===1)}
     catch(e){msg('Problème avec cette photo ('+((e&&e.message)||e)+'). Réessayez ou dites-le à Claude.','err');draw();return}}
 }
 window.addEventListener('error',e=>msg('Erreur : '+(e.message||'inconnue'),'err'));
@@ -499,21 +500,22 @@ $('#cAuto').addEventListener('change',e=>{camHist=[];try{localStorage.setItem('q
 function setStat(t,p){$('#cStat').textContent=t;$('#cBar').style.width=Math.round((p||0)*100)+'%'}
 async function openCam(){
   if(!camOk()){$('#fCam').click();return}
-  try{stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:2560},height:{ideal:1440}}})}
+  try{stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}}})}
   catch(e){stream=null;msg('Caméra en direct indisponible ('+((e&&e.name)||'erreur')+') : photo classique.','err');$('#fCam').click();return}
   const v=$('#vid');v.srcObject=stream;$('#camv').hidden=false;document.body.style.overflow='hidden';
   try{await v.play()}catch(e){}
   let caps={};try{const tr=stream.getVideoTracks()[0];caps=tr.getCapabilities?tr.getCapabilities():{}}catch(e){}
+  try{const tr=stream.getVideoTracks()[0];if(caps.zoom)await tr.applyConstraints({advanced:[{zoom:caps.zoom.min}]})}catch(e){}
   torch=false;$('#cTorch').setAttribute('aria-pressed','false');$('#cTorch').style.visibility=caps.torch?'visible':'hidden';
   camHist=[];lastQ=null;camBusy=false;setStat('Visez toute la feuille',0);drawOvl(null);
   clearInterval(camLoop);camLoop=setInterval(tick,120);
 }
 function closeCam(){clearInterval(camLoop);camLoop=0;if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}
-  $('#vid').srcObject=null;$('#camv').hidden=true;document.body.style.overflow=''}
+  $('#vid').srcObject=null;$('#camv').hidden=true;if($('#ed').hidden)document.body.style.overflow=''}
 function drawOvl(q,vw,vh){const c=$('#ovl'),ew=c.clientWidth,eh=c.clientHeight,dpr=Math.min(2,window.devicePixelRatio||1);
   const W=Math.round(ew*dpr),H=Math.round(eh*dpr);if(c.width!==W||c.height!==H){c.width=W;c.height=H}
   const x=c.getContext('2d');x.setTransform(dpr,0,0,dpr,0,0);x.clearRect(0,0,ew,eh);if(!q)return;
-  const s=Math.max(ew/vw,eh/vh),ox=(ew-vw*s)/2,oy=(eh-vh*s)/2;
+  const s=Math.min(ew/vw,eh/vh),ox=(ew-vw*s)/2,oy=(eh-vh*s)/2;
   x.beginPath();q.forEach((p,i)=>{const X=p[0]*s+ox,Y=p[1]*s+oy;i?x.lineTo(X,Y):x.moveTo(X,Y)});x.closePath();
   x.fillStyle='rgba(255,212,0,.2)';x.fill();x.lineWidth=4;x.lineJoin='round';x.strokeStyle='#ffd400';x.stroke()}
 function tick(){
@@ -541,7 +543,7 @@ async function shoot(){
   setStat('Photo prise',1);setTimeout(closeCam,280);
   const k=Math.min(1,1600/Math.max(vw,vh));let src=c;
   if(k<1){src=cv(Math.round(vw*k),Math.round(vh*k));ctx(src).drawImage(c,0,0,src.width,src.height)}
-  await addSrc(src,hint?hint.map(p=>[p[0]*k,p[1]*k]):null);
+  await addSrc(src,hint?hint.map(p=>[p[0]*k,p[1]*k]):null,true);
 }
 $('#cClose').addEventListener('click',closeCam);
 $('#cShot').addEventListener('click',()=>shoot());
