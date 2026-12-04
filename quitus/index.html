@@ -141,10 +141,14 @@ button:focus-visible,input:focus-visible,label:focus-within{outline:3px solid va
 .new{background:light-dark(#e9edf6,#22304f);color:var(--ink);font-weight:600;padding:0 16px}
 .msg{max-width:720px;margin:0 auto 8px;font-size:15px;min-height:0}
 .msg:empty{display:none}
+.dl{display:block;max-width:720px;margin:0 auto 8px;color:var(--blue);font-weight:600;text-decoration:underline;padding:6px 0}
+.dl[hidden]{display:none}
+:root[data-theme=dark] .dl{color:#9db4ff}@media(prefers-color-scheme:dark){.dl{color:#9db4ff}}
 .msg.ok{color:light-dark(#176b3a,#6fd79a)}.msg.err{color:light-dark(#b3261e,#ff8a80)}
 </style>
 <div class="bar">
   <p class="msg" id="msg" role="status" aria-live="polite"></p>
+  <a class="dl" id="dlink" hidden>Enregistrer le PDF sur le téléphone</a>
   <div class="wrap">
     <button class="new" id="reset" type="button">Nouveau</button>
     <button class="send" id="send" type="button" disabled>
@@ -185,7 +189,8 @@ button:focus-visible,input:focus-visible,label:focus-within{outline:3px solid va
 {
 const $=s=>document.querySelector(s);
 const pages=[];let mode='doc',lvl=0,ready=null,ver=0;
-const dirty=()=>{ver++;ready=null;setSend()};
+const dirty=()=>{ver++;ready=null;setSend();clearTimeout(prepT);if(pages.length)prepT=setTimeout(prepare,400)};
+let prepT=0;
 try{mode=localStorage.getItem('quitus-mode')||'doc';lvl=+(localStorage.getItem('quitus-lvl')||0)||0}catch(e){}
 $('#lvl').value=lvl;
 
@@ -391,7 +396,7 @@ $('#lvl').addEventListener('change',e=>{lvl=+e.target.value;try{localStorage.set
 $('#reset').addEventListener('click',()=>{pages.length=0;$('#client').value='';msg('');draw();showName()});
 
 const jpg=c=>new Promise((ok,ko)=>c.toBlob(b=>b?ok(b):ko(new Error('jpeg')),'image/jpeg',.82));
-async function pdf(){
+async function pdf(quiet){
   const enc=new TextEncoder(),parts=[],offs=[];let len=0;
   const put=x=>{const b=typeof x==='string'?enc.encode(x):x;parts.push(b);len+=b.length};
   const obj=(id,f)=>{offs[id]=len;put(id+' 0 obj\n');f();put('\nendobj\n')};
@@ -400,7 +405,7 @@ async function pdf(){
   obj(1,()=>put('<< /Type /Catalog /Pages 2 0 R >>'));
   obj(2,()=>put('<< /Type /Pages /Kids ['+pages.map((_,i)=>(3+3*i)+' 0 R').join(' ')+'] /Count '+n+' >>'));
   for(let i=0;i<n;i++){
-    msg('Création du PDF… page '+(i+1)+'/'+n);
+    if(!quiet)msg('Création du PDF… page '+(i+1)+'/'+n);
     const c=pages[i].out,w=c.width,h=c.height,bytes=new Uint8Array(await (await jpg(c)).arrayBuffer());
     const land=w>h,PW=land?841.89:595.28,PH=land?595.28:841.89,m=0,s=Math.min((PW-2*m)/w,(PH-2*m)/h),dw=w*s,dh=h*s;
     const id=3+3*i,cs='q '+f(dw)+' 0 0 '+f(dh)+' '+f((PW-dw)/2)+' '+f((PH-dh)/2)+' cm /Im0 Do Q';
@@ -414,23 +419,23 @@ async function pdf(){
   return new Blob(parts,{type:'application/pdf'});
 }
 
-function setSend(){$('#sendTxt').textContent=ready?'Envoyer « '+ready.name+' »':'Créer le PDF et l\'envoyer'}
-function fallbackSave(file){const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=file.name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),30000);
-  msg('PDF enregistré dans vos Téléchargements : joignez « '+file.name+' » dans votre messagerie.','ok')}
+async function prepare(){const v=ver;try{const blob=await pdf(true);if(v===ver){ready=new File([blob],fileName(),{type:'application/pdf'});setSend()}}catch(e){console.error(e)}}
+function setSend(){
+  $('#sendTxt').textContent=ready?'Envoyer le PDF':pages.length?'Préparation du PDF…':'Créer le PDF et l\'envoyer';
+  const l=$('#dlink');if(l.href&&l.href.startsWith('blob:'))URL.revokeObjectURL(l.href);
+  if(ready){l.href=URL.createObjectURL(ready);l.download=ready.name;l.hidden=false}else{l.removeAttribute('href');l.hidden=true}}
 async function share(file){
   if(navigator.canShare&&navigator.canShare({files:[file]})){
-    try{await navigator.share({files:[file]});msg('PDF envoyé.','ok');return true}
-    catch(e){if(e&&e.name==='AbortError'){msg('Envoi annulé.');return true}
-      if(e&&e.name==='NotAllowedError')return false;fallbackSave(file);return true}}
-  fallbackSave(file);return true}
+    try{await navigator.share({files:[file]});msg('PDF envoyé.','ok')}
+    catch(e){if(e&&e.name==='AbortError')msg('Envoi annulé.');
+      else msg('Le partage n\'a pas marché ('+((e&&e.name)||'erreur')+'). Touchez « Enregistrer le PDF » puis joignez-le dans votre messagerie.','err')}}
+  else msg('Partage direct impossible sur ce téléphone : touchez « Enregistrer le PDF » puis joignez-le dans votre messagerie.','err')}
 $('#send').addEventListener('click',async()=>{
   const btn=$('#send');if(!pages.length)return;
-  if(ready){await share(ready);return}
-  btn.disabled=true;const v=ver;
-  try{const blob=await pdf();if(v!==ver){btn.disabled=false;return}
-    ready=new File([blob],fileName(),{type:'application/pdf'});setSend();
-    if(!await share(ready))msg('PDF prêt : appuyez encore une fois sur « Envoyer ».','ok')}
-  catch(e){msg('Erreur pendant la création du PDF. Réessayez.','err')}
+  if(ready){share(ready);return}
+  btn.disabled=true;msg('Préparation du PDF…');const v=ver;
+  try{const blob=await pdf();if(v===ver){ready=new File([blob],fileName(),{type:'application/pdf'});setSend();msg('PDF prêt : touchez « Envoyer le PDF ».','ok')}}
+  catch(e){msg('Erreur pendant la création du PDF ('+((e&&e.message)||e)+').','err')}
   btn.disabled=!pages.length;
 });
 if('serviceWorker' in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
