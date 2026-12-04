@@ -423,7 +423,7 @@ function setSend(){
   const l=$('#dlink');if(l.href&&l.href.startsWith('blob:'))URL.revokeObjectURL(l.href);
   if(ready){l.href=URL.createObjectURL(ready);l.download=ready.name;l.hidden=false}else{l.removeAttribute('href');l.hidden=true}}
 async function share(file){
-  if(!(navigator.share&&navigator.canShare&&navigator.canShare({files:[file]})){msg('Partage direct impossible ici : touchez « Enregistrer le PDF sur le téléphone » puis joignez-le dans votre messagerie.','err');return}
+  if(!(navigator.share&&navigator.canShare&&navigator.canShare({files:[file]}))){msg('Partage direct impossible ici : touchez « Enregistrer le PDF sur le téléphone » puis joignez-le dans votre messagerie.','err');return}
   msg('Ouverture du menu de partage…');let done=false;
   const t=setTimeout(()=>{if(!done)msg('Le menu ne s\'ouvre pas ? Touchez « Enregistrer le PDF sur le téléphone » juste au-dessus.','err')},2500);
   try{await navigator.share({files:[file]});msg('PDF envoyé.','ok')}
