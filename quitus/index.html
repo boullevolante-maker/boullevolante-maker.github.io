@@ -42,7 +42,7 @@ button:focus-visible,input:focus-visible,label:focus-within{outline:3px solid va
 <header class="top"><div class="wrap">
   <span class="tag">Sans pub · vos photos restent sur le téléphone</span>
   <h1>Quitus d'intervention</h1>
-  <p>Photo de la feuille → PDF propre → envoi par message.</p>
+  <p>Photo de la feuille → PDF propre → envoi par message. <small style="opacity:.7">v4</small></p>
 </div></header>
 
 <style>
@@ -438,7 +438,7 @@ $('#send').addEventListener('click',async()=>{
   catch(e){msg('Erreur pendant la création du PDF ('+((e&&e.message)||e)+').','err')}
   btn.disabled=!pages.length;
 });
-if('serviceWorker' in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
+if('serviceWorker' in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).catch(()=>{}));
 showName();draw();
 }
 </script>
