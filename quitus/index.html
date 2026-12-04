@@ -40,7 +40,7 @@ button:focus-visible,input:focus-visible,label:focus-within{outline:3px solid va
 <header class="top"><div class="wrap">
   <span class="tag">Sans pub · vos photos restent sur le téléphone</span>
   <h1>Quitus d'intervention</h1>
-  <p>Photo de la feuille → PDF propre → envoi par message. <small style="opacity:.7">v6</small></p>
+  <p>Photo de la feuille → PDF propre → envoi par message. <small style="opacity:.7">v7</small></p>
 </div></header>
 
 <style>
@@ -88,6 +88,8 @@ button:focus-visible,input:focus-visible,label:focus-within{outline:3px solid va
 .seg button[aria-pressed=true]{background:var(--blue);color:#fff}
 .lvl{display:flex;align-items:center;gap:10px;margin:-2px 0 14px;font-size:14px;color:var(--mute);font-weight:600}
 .lvl input{flex:1;accent-color:var(--blue);min-height:44px}
+.opt{display:flex;align-items:center;gap:10px;margin:-6px 0 14px;font-size:15px;font-weight:600;min-height:44px;cursor:pointer}
+.opt input{width:22px;height:22px;accent-color:var(--blue)}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
 .pg{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:6px;display:flex;flex-direction:column;gap:6px}
 .th{position:relative;padding:0;background:none;border-radius:6px;min-height:0;display:block}
@@ -111,6 +113,7 @@ button:focus-visible,input:focus-visible,label:focus-within{outline:3px solid va
       </div>
     </div>
     <label class="lvl">Plus clair <input id="lvl" type="range" min="-2" max="3" step="1" value="0" aria-label="Intensité du scan"> Plus foncé</label>
+    <label class="opt" id="fingRow"><input id="fing" type="checkbox" checked> Effacer les doigts sur les bords</label>
     <div class="grid" id="grid"></div>
   </section>
 
@@ -186,11 +189,11 @@ button:focus-visible,input:focus-visible,label:focus-within{outline:3px solid va
 <script>
 {
 const $=s=>document.querySelector(s);
-const pages=[];let mode='doc',lvl=0,ready=null,ver=0;
+const pages=[];let mode='doc',lvl=0,fing=true,ready=null,ver=0;
 const dirty=()=>{ver++;ready=null;setSend();clearTimeout(prepT);if(pages.length)prepT=setTimeout(prepare,80)};
 let prepT=0;
-try{mode=localStorage.getItem('quitus-mode')||'doc';lvl=+(localStorage.getItem('quitus-lvl')||0)||0}catch(e){}
-$('#lvl').value=lvl;
+try{mode=localStorage.getItem('quitus-mode')||'doc';lvl=+(localStorage.getItem('quitus-lvl')||0)||0;fing=localStorage.getItem('quitus-fing')!=='0'}catch(e){}
+$('#lvl').value=lvl;$('#fing').checked=fing;
 
 const msg=(t,k)=>{const m=$('#msg');m.textContent=t||'';m.className='msg '+(k||'')};
 const pad=n=>String(n).padStart(2,'0');
@@ -271,6 +274,32 @@ function warp(src,q){
   ox.putImageData(od,0,0);return out;
 }
 
+
+/* ---- effacer les doigts sur les bords ---- */
+function eraseFingers(c){
+  const W=c.width,H=c.height,s=4,w=Math.max(8,Math.ceil(W/s)),h=Math.max(8,Math.ceil(H/s)),n=w*h;
+  const sm=cv(w,h),sx=ctx(sm);sx.drawImage(c,0,0,w,h);const d=sx.getImageData(0,0,w,h).data;
+  const hs=new Uint32Array(256),Y=new Uint8Array(n);
+  for(let i=0,j=0;i<n;i++,j+=4){Y[i]=(.299*d[j]+.587*d[j+1]+.114*d[j+2])|0;hs[Y[i]]++}
+  let acc=0,ref=255;for(;ref>0;ref--){acc+=hs[ref];if(acc>=n*.1)break}
+  const m=new Uint8Array(n);
+  for(let i=0,j=0;i<n;i++,j+=4){const r=d[j],g=d[j+1],b=d[j+2],y=Y[i],cr=128+.5*r-.4187*g-.0813*b,cb=128-.1687*r-.3313*g+.5*b;
+    if(cr>=135&&cr<=185&&cb>=75&&cb<=126&&r>g&&r-b>22&&y>30&&y<ref*.9)m[i]=1}
+  const keep=new Uint8Array(n),seen=new Uint8Array(n),st=new Int32Array(n),comp=new Int32Array(n),min=n*.0015;let found=0;
+  const start=i=>{if(!m[i]||seen[i])return;let sp=0,k=0;st[sp++]=i;seen[i]=1;
+    while(sp){const p=st[--sp];comp[k++]=p;const x=p%w;
+      for(const q of [x>0?p-1:-1,x<w-1?p+1:-1,p-w,p+w])if(q>=0&&q<n&&m[q]&&!seen[q]){seen[q]=1;st[sp++]=q}}
+    if(k>=min){found++;for(let t=0;t<k;t++)keep[comp[t]]=1}};
+  for(let x=0;x<w;x++){start(x);start(x+w);start(n-w+x);start(n-2*w+x)}
+  for(let y=0;y<h;y++){start(y*w);start(y*w+1);start(y*w+w-1);start(y*w+w-2)}
+  if(!found)return null;
+  let k2=keep;for(let it=0;it<4;it++){const o=new Uint8Array(n);
+    for(let y=0;y<h;y++)for(let x=0;x<w;x++){const i=y*w+x;o[i]=k2[i]||(x>0&&k2[i-1])||(x<w-1&&k2[i+1])||(y>0&&k2[i-w])||(y<h-1&&k2[i+w])?1:0}k2=o}
+  const mc=cv(w,h),mx=mc.getContext('2d'),md=mx.createImageData(w,h);
+  for(let i=0;i<n;i++){const j=i*4;md.data[j]=md.data[j+1]=md.data[j+2]=255;md.data[j+3]=k2[i]?255:0}
+  mx.putImageData(md,0,0);return mc;
+}
+
 /* ---- rendu scan : fond blanc, encre foncée ---- */
 function enhance(x,w,h){
   const im=x.getImageData(0,0,w,h),d=im.data,n=w*h,g=new Uint8Array(n);
@@ -297,13 +326,16 @@ function enhance(x,w,h){
 
 function render(p){
   if(!p.warp)p.warp=p.quad?warp(p.src,p.quad):p.src;
-  const s=p.warp,r=p.rot%4,sw=r%2?s.height:s.width,sh=r%2?s.width:s.height,o=p.out;
+  let s=p.warp;
+  if(p.clean===null){try{p.clean=eraseFingers(s)||false}catch(e){p.clean=false}}
+  const r=p.rot%4,sw=r%2?s.height:s.width,sh=r%2?s.width:s.height,o=p.out;
   o.width=sw;o.height=sh;const x=ctx(o);
   x.save();x.translate(sw/2,sh/2);x.rotate(r*Math.PI/2);x.drawImage(s,-s.width/2,-s.height/2);x.restore();
-  if(mode!=='raw')enhance(x,sw,sh);
+  if(mode!=='raw'){enhance(x,sw,sh);
+    if(fing&&p.clean){x.save();x.translate(sw/2,sh/2);x.rotate(r*Math.PI/2);x.imageSmoothingEnabled=true;x.imageSmoothingQuality='high';x.drawImage(p.clean,-s.width/2,-s.height/2,s.width,s.height);x.restore()}}
 }
 const busy=f=>new Promise((r,j)=>setTimeout(()=>{try{f();r()}catch(e){j(e)}},30));
-const safeRender=p=>{try{render(p)}catch(e){console.error(e);p.quad=null;p.warp=null;p.found=false;const m=mode;mode='raw';try{render(p)}finally{mode=m}}};
+const safeRender=p=>{try{render(p)}catch(e){console.error(e);p.quad=null;p.warp=null;p.clean=null;p.found=false;const m=mode;mode='raw';try{render(p)}finally{mode=m}}};
 
 const ico={rot:'<path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/>',left:'<path d="M15 5l-7 7 7 7"/>',del:'<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',crop:'<path d="M6 2v16h16M2 6h16v16"/>'};
 const svg=k=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">'+ico[k]+'</svg>';
@@ -329,7 +361,7 @@ function draw(){
   $('#pages').classList.toggle('on',k>0);$('#empty').style.display=k?'none':'';
   $('#count').textContent=k+' page'+(k>1?'s':'');
   $('#camTxt').textContent=k?'Ajouter une page':'Prendre la feuille en photo';
-  $('#send').disabled=!k;$('.lvl').style.display=mode==='raw'?'none':'';
+  $('#send').disabled=!k;$('.lvl').style.display=$('#fingRow').style.display=mode==='raw'?'none':'';
   document.querySelectorAll('.seg button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.m===mode));
 }
 
@@ -337,7 +369,7 @@ async function add(files){
   for(const f of files){msg('Recherche de la feuille dans la photo…');
     try{const src=await load(f);let q=null;
       await busy(()=>{try{q=detect(src)}catch(e){console.error(e);q=null}});
-      const p={src,quad:q,found:!!q,auto:q,rot:0,warp:null,out:cv(1,1)};
+      const p={src,quad:q,found:!!q,auto:q,rot:0,warp:null,clean:null,out:cv(1,1)};
       await busy(()=>safeRender(p));pages.push(p);
       msg(p.found?'':'Feuille pas trouvée automatiquement : touchez la page pour placer les coins.',p.found?'':'err')}
     catch(e){msg('Problème avec cette photo ('+((e&&e.message)||e)+'). Réessayez ou dites-le à Claude.','err');draw();return}}
@@ -381,7 +413,7 @@ $('#edFull').addEventListener('click',()=>{eq=full(ep.src);paintEd()});
 $('#edAuto').addEventListener('click',()=>{const q=ep.auto||detect(ep.src);if(q){eq=q.map(a=>a.slice());paintEd()}else msg('Pas de feuille détectée sur cette photo : placez les coins à la main.','err')});
 $('#edOk').addEventListener('click',async()=>{const p=ep;
   const isFull=eq.every((a,i)=>{const f=full(p.src)[i];return Math.abs(a[0]-f[0])<1&&Math.abs(a[1]-f[1])<1});
-  p.quad=isFull?null:eq;p.found=true;p.warp=null;closeEd();msg('Redressement de la feuille…');await busy(()=>safeRender(p));msg('');draw()});
+  p.quad=isFull?null:eq;p.found=true;p.warp=null;p.clean=null;closeEd();msg('Redressement de la feuille…');await busy(()=>safeRender(p));msg('');draw()});
 window.addEventListener('resize',()=>{if(ep)layEd()});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&ep)closeEd()});
 
@@ -390,6 +422,7 @@ for(const id of ['#fCam','#fGal'])$(id).addEventListener('change',e=>{const f=[.
 const rerender=async()=>{msg('Mise à jour…');await busy(()=>pages.forEach(safeRender));msg('');draw()};
 document.querySelectorAll('.seg button').forEach(b=>b.addEventListener('click',()=>{
   mode=b.dataset.m;try{localStorage.setItem('quitus-mode',mode)}catch(e){}rerender()}));
+$('#fing').addEventListener('change',e=>{fing=e.target.checked;try{localStorage.setItem('quitus-fing',fing?'1':'0')}catch(_){}rerender()});
 $('#lvl').addEventListener('change',e=>{lvl=+e.target.value;try{localStorage.setItem('quitus-lvl',lvl)}catch(_){}rerender()});
 $('#reset').addEventListener('click',()=>{pages.length=0;$('#client').value='';msg('');draw();showName()});
 
