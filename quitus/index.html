@@ -40,7 +40,7 @@ button:focus-visible,input:focus-visible,label:focus-within{outline:3px solid va
 <header class="top"><div class="wrap">
   <span class="tag">Sans pub · vos photos restent sur le téléphone</span>
   <h1>Quitus d'intervention</h1>
-  <p>Photo de la feuille → PDF propre → envoi par message. <small style="opacity:.7">v14</small></p>
+  <p>Photo de la feuille → PDF propre → envoi par message. <small style="opacity:.7">v15</small></p>
 </div></header>
 
 <style>
@@ -709,19 +709,19 @@ async function pdf(quiet){
 
 async function prepare(){const v=ver;try{const blob=await pdf(true);if(v===ver){ready=new File([blob],fileName(),{type:'application/pdf'});setSend()}}catch(e){console.error(e)}}
 function setSend(){
-  $('#sendTxt').textContent=ready?(noShare?'Enregistrer le PDF':'Envoyer le PDF'):pages.length?'Préparation du PDF…':'Créer le PDF et l\'envoyer';
+  $('#sendTxt').textContent=ready?'Envoyer le PDF':pages.length?'Préparation du PDF…':'Créer le PDF et l\'envoyer';
   const l=$('#dlink');if(l.href&&l.href.startsWith('blob:'))URL.revokeObjectURL(l.href);
   if(ready){l.href=URL.createObjectURL(ready);l.download=ready.name;l.hidden=false}else{l.removeAttribute('href');l.hidden=true}}
 let noShare=false;try{noShare=localStorage.getItem('quitus-noshare')==='1'}catch(e){}
 function saveFile(file){const a=document.createElement('a'),u=URL.createObjectURL(file);a.href=u;a.download=file.name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),60000);
   msg('PDF enregistré dans « Téléchargements ». Dans votre messagerie : joindre → Document → « '+file.name+' ».','ok')}
 async function share(file){
-  if(noShare||!(navigator.share&&navigator.canShare&&navigator.canShare({files:[file]}))){saveFile(file);return}
+  if(!(navigator.share&&navigator.canShare&&navigator.canShare({files:[file]}))){msg('Ce navigateur ne sait pas partager un fichier. Ouvrez l\'appli dans Google Chrome.','err');return}
   msg('Ouverture du menu de partage…');let done=false;
   const t=setTimeout(()=>{if(!done)msg('Le menu ne s\'ouvre pas ? Touchez « Enregistrer le PDF sur le téléphone » juste au-dessus.','err')},2500);
   try{await navigator.share({files:[file]});msg('PDF envoyé.','ok')}
   catch(e){if(e&&e.name==='AbortError')msg('Envoi annulé.');
-    else{noShare=true;try{localStorage.setItem('quitus-noshare','1')}catch(_){}setSend();saveFile(file)}}
+    else msg('Ce navigateur bloque le partage du PDF ('+((e&&e.name)||'erreur')+'). Ouvrez l\'appli dans Google Chrome.','err')}
   finally{done=true;clearTimeout(t)}}
 $('#send').addEventListener('click',async()=>{
   const btn=$('#send');if(!pages.length)return;
