@@ -40,7 +40,7 @@ button:focus-visible,input:focus-visible,label:focus-within{outline:3px solid va
 <header class="top"><div class="wrap">
   <span class="tag">Sans pub · vos photos restent sur le téléphone</span>
   <h1>Quitus d'intervention</h1>
-  <p>Photo de la feuille → PDF propre → envoi par message. <small style="opacity:.7">v17</small></p>
+  <p>Photo de la feuille → PDF propre → envoi par message. <small style="opacity:.7">v18</small></p>
 </div></header>
 
 <style>
@@ -625,7 +625,8 @@ $('#cAuto').addEventListener('change',e=>{camHist=[];try{localStorage.setItem('q
 function setStat(t,p){$('#cStat').textContent=t;$('#cBar').style.width=Math.round((p||0)*100)+'%'}
 async function openCam(){
   if(!camOk()){$('#fCam').click();return}
-  try{stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:3840},height:{ideal:2160}}})}
+  clearTimeout(keepT);const alive=stream&&stream.getVideoTracks().some(t=>t.readyState==='live');
+  if(!alive)try{stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:3840},height:{ideal:2160}}})}
   catch(e){stream=null;msg('Caméra en direct indisponible ('+((e&&e.name)||'erreur')+') : photo classique.','err');$('#fCam').click();return}
   const v=$('#vid');v.srcObject=stream;$('#camv').hidden=false;document.body.style.overflow='hidden';
   try{await v.play()}catch(e){}
@@ -635,8 +636,10 @@ async function openCam(){
   camHist=[];lastQ=null;disp=null;pend=null;pendN=0;miss=0;camBusy=false;setStat('Visez toute la feuille',0);drawOvl(null);
   clearInterval(camLoop);camLoop=setInterval(tick,150);
 }
-function closeCam(){clearInterval(camLoop);camLoop=0;if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}
-  $('#vid').srcObject=null;$('#camv').hidden=true;if($('#ed').hidden)document.body.style.overflow=''}
+let keepT=0;
+function stopCam(){clearTimeout(keepT);if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}$('#vid').srcObject=null}
+function closeCam(){clearInterval(camLoop);camLoop=0;try{$('#vid').pause()}catch(e){}
+  clearTimeout(keepT);keepT=setTimeout(stopCam,180000);$('#camv').hidden=true;if($('#ed').hidden)document.body.style.overflow=''}
 function drawOvl(q,vw,vh){const c=$('#ovl'),ew=c.clientWidth,eh=c.clientHeight,dpr=Math.min(2,window.devicePixelRatio||1);
   const W=Math.round(ew*dpr),H=Math.round(eh*dpr);if(c.width!==W||c.height!==H){c.width=W;c.height=H}
   const x=c.getContext('2d');x.setTransform(dpr,0,0,dpr,0,0);x.clearRect(0,0,ew,eh);if(!q)return;
@@ -681,7 +684,7 @@ $('#cClose').addEventListener('click',closeCam);
 $('#cShot').addEventListener('click',()=>shoot());
 $('#cTorch').addEventListener('click',async()=>{if(!stream)return;torch=!torch;
   try{await stream.getVideoTracks()[0].applyConstraints({advanced:[{torch}]});$('#cTorch').setAttribute('aria-pressed',String(torch))}catch(e){torch=!torch}});
-document.addEventListener('visibilitychange',()=>{if(document.hidden&&stream)closeCam()});
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&stream){closeCam();stopCam()}});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&stream)closeCam()});
 
 $('#cam').addEventListener('click',openCam);
