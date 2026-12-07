@@ -40,7 +40,7 @@ button:focus-visible,input:focus-visible,label:focus-within{outline:3px solid va
 <header class="top"><div class="wrap">
   <span class="tag">Sans pub · vos photos restent sur le téléphone</span>
   <h1>Quitus d'intervention</h1>
-  <p>Photo de la feuille → PDF propre → envoi par message. <small style="opacity:.7">v18</small></p>
+  <p>Photo de la feuille → PDF propre → envoi par message. <small style="opacity:.7">v19</small></p>
 </div></header>
 
 <style>
@@ -468,7 +468,7 @@ function eraseFingers(c){
 function enhance(x,w,h){
   const im=x.getImageData(0,0,w,h),d=im.data,n=w*h,g=new Uint8Array(n);
   for(let i=0,j=0;i<n;i++,j+=4)g[i]=(.299*d[j]+.587*d[j+1]+.114*d[j+2])|0;
-  {const bl=blur3(blur3(blur3(blur3(Float32Array.from(g),w,h),w,h),w,h),w,h);for(let i=0;i<n;i++){const v=g[i]+1.6*(g[i]-bl[i]);const dv=(v<0?0:v>255?255:v)-g[i];
+  {const b1=blur3(Float32Array.from(g),w,h),bl=blur3(blur3(blur3(b1,w,h),w,h),w,h);for(let i=0;i<n;i++){const v=b1[i]+.8*(b1[i]-bl[i]);const dv=(v<0?0:v>255?255:v)-g[i];
     if(mode!=='doc'){const j=i*4;for(let c=0;c<3;c++){const q=d[j+c]+dv;d[j+c]=q<0?0:q>255?255:q}}g[i]=g[i]+dv}}
   const B=Math.max(3,Math.round(Math.max(w,h)/400)),bw=Math.ceil(w/B),bh=Math.ceil(h/B),cm=new Float32Array(bw*bh);
   for(let by=0;by<bh;by++)for(let bx=0;bx<bw;bx++){let v=0;const y1=Math.min(h,(by+1)*B),x1=Math.min(w,(bx+1)*B);
