@@ -40,7 +40,7 @@ button:focus-visible,input:focus-visible,label:focus-within{outline:3px solid va
 <header class="top"><div class="wrap">
   <span class="tag">Sans pub · vos photos restent sur le téléphone</span>
   <h1>Quitus d'intervention</h1>
-  <p>Photo de la feuille → PDF propre → envoi par message. <small style="opacity:.7">v16</small></p>
+  <p>Photo de la feuille → PDF propre → envoi par message. <small style="opacity:.7">v17</small></p>
 </div></header>
 
 <style>
@@ -280,7 +280,7 @@ async function load(file){
   if(!im&&window.createImageBitmap)im=await createImageBitmap(file);
   if(!im)throw new Error('image illisible');
   const iw=im.naturalWidth||im.width,ih=im.naturalHeight||im.height;if(!iw||!ih)throw new Error('image vide');
-  const k=Math.min(1,1600/Math.max(iw,ih));
+  const k=Math.min(1,2400/Math.max(iw,ih));
   const c=cv(Math.max(1,Math.round(iw*k)),Math.max(1,Math.round(ih*k)));
   ctx(c).drawImage(im,0,0,c.width,c.height);if(im.close)im.close();return c;
 }
@@ -423,7 +423,7 @@ function solve(A,B){const n=B.length;
 function warp(src,q){
   const dd=(u,v)=>Math.hypot(u[0]-v[0],u[1]-v[1]);
   let W=Math.max(dd(q[0],q[1]),dd(q[3],q[2])),H=Math.max(dd(q[0],q[3]),dd(q[1],q[2]));
-  const k=Math.min(1,1600/Math.max(W,H));W=Math.max(16,Math.round(W*k));H=Math.max(16,Math.round(H*k));
+  const k=Math.min(1,2200/Math.max(W,H));W=Math.max(16,Math.round(W*k));H=Math.max(16,Math.round(H*k));
   const P=[[0,0],[W,0],[W,H],[0,H]],A=[],B=[];
   for(let i=0;i<4;i++){const[u,v]=P[i],[x,y]=q[i];A.push([u,v,1,0,0,0,-u*x,-v*x]);B.push(x);A.push([0,0,0,u,v,1,-u*y,-v*y]);B.push(y)}
   const m=solve(A,B),sw=src.width,sh=src.height,s=ctx(src).getImageData(0,0,sw,sh).data;
@@ -468,6 +468,8 @@ function eraseFingers(c){
 function enhance(x,w,h){
   const im=x.getImageData(0,0,w,h),d=im.data,n=w*h,g=new Uint8Array(n);
   for(let i=0,j=0;i<n;i++,j+=4)g[i]=(.299*d[j]+.587*d[j+1]+.114*d[j+2])|0;
+  {const bl=blur3(blur3(blur3(blur3(Float32Array.from(g),w,h),w,h),w,h),w,h);for(let i=0;i<n;i++){const v=g[i]+1.6*(g[i]-bl[i]);const dv=(v<0?0:v>255?255:v)-g[i];
+    if(mode!=='doc'){const j=i*4;for(let c=0;c<3;c++){const q=d[j+c]+dv;d[j+c]=q<0?0:q>255?255:q}}g[i]=g[i]+dv}}
   const B=Math.max(3,Math.round(Math.max(w,h)/400)),bw=Math.ceil(w/B),bh=Math.ceil(h/B),cm=new Float32Array(bw*bh);
   for(let by=0;by<bh;by++)for(let bx=0;bx<bw;bx++){let v=0;const y1=Math.min(h,(by+1)*B),x1=Math.min(w,(bx+1)*B);
     for(let y=by*B;y<y1;y++)for(let xx=bx*B;xx<x1;xx++){const q=g[y*w+xx];if(q>v)v=q}cm[by*bw+bx]=v}
@@ -606,6 +608,14 @@ $('#vDel').addEventListener('click',()=>{const i=pages.indexOf(vp);if(i>=0)pages
 $('#vEdit').addEventListener('click',()=>{const p=vp;closeView();edBack=true;openEd(p)});
 window.addEventListener('resize',()=>{if(vp)paintView()});
 
+
+function sharpness(c){const k=Math.min(1,800/Math.max(c.width,c.height)),w=Math.max(8,Math.round(c.width*k)),h=Math.max(8,Math.round(c.height*k)),t=cv(w,h),x=ctx(t);
+  x.drawImage(c,0,0,w,h);const d=x.getImageData(0,0,w,h).data,W4=w*4;let s=0,n=0;
+  for(let y=2;y<h-2;y+=2)for(let xx=2;xx<w-2;xx+=2){const i=(y*w+xx)*4+1,L=4*d[i]-d[i-4]-d[i+4]-d[i-W4]-d[i+W4];s+=L*L;n++}return n?s/n:0}
+async function grabBest(v,vw,vh){let best=null,bs=-1;
+  for(let i=0;i<4;i++){if(i)await new Promise(r=>setTimeout(r,90));
+    const c=cv(vw,vh);ctx(c).drawImage(v,0,0,vw,vh);const s=sharpness(c);if(s>bs){bs=s;best=c}}
+  return best}
 /* ---- caméra en direct : cadre jaune + photo automatique ---- */
 let stream=null,camLoop=0,camHist=[],lastQ=null,camBusy=false,torch=false;
 const fr=cv(8,8);
@@ -615,12 +625,12 @@ $('#cAuto').addEventListener('change',e=>{camHist=[];try{localStorage.setItem('q
 function setStat(t,p){$('#cStat').textContent=t;$('#cBar').style.width=Math.round((p||0)*100)+'%'}
 async function openCam(){
   if(!camOk()){$('#fCam').click();return}
-  try{stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}}})}
+  try{stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:3840},height:{ideal:2160}}})}
   catch(e){stream=null;msg('Caméra en direct indisponible ('+((e&&e.name)||'erreur')+') : photo classique.','err');$('#fCam').click();return}
   const v=$('#vid');v.srcObject=stream;$('#camv').hidden=false;document.body.style.overflow='hidden';
   try{await v.play()}catch(e){}
   let caps={};try{const tr=stream.getVideoTracks()[0];caps=tr.getCapabilities?tr.getCapabilities():{}}catch(e){}
-  try{const tr=stream.getVideoTracks()[0];if(caps.zoom)await tr.applyConstraints({advanced:[{zoom:caps.zoom.min}]})}catch(e){}
+  try{const tr=stream.getVideoTracks()[0];if(caps.focusMode&&caps.focusMode.includes('continuous'))await tr.applyConstraints({advanced:[{focusMode:'continuous'}]});if(caps.zoom)await tr.applyConstraints({advanced:[{zoom:caps.zoom.min}]})}catch(e){}
   torch=false;$('#cTorch').setAttribute('aria-pressed','false');$('#cTorch').style.visibility=caps.torch?'visible':'hidden';
   camHist=[];lastQ=null;disp=null;pend=null;pendN=0;miss=0;camBusy=false;setStat('Visez toute la feuille',0);drawOvl(null);
   clearInterval(camLoop);camLoop=setInterval(tick,150);
@@ -658,12 +668,12 @@ function tick(){
 }
 async function shoot(){
   const v=$('#vid'),vw=v.videoWidth,vh=v.videoHeight;if(!vw||camBusy)return;camBusy=true;
-  const c=cv(vw,vh);ctx(c).drawImage(v,0,0,vw,vh);
+  const c=await grabBest(v,vw,vh);
   const hint=disp||lastQ;
   const f=$('#cFlash');f.classList.remove('go');void f.offsetWidth;f.classList.add('go');
   try{navigator.vibrate&&navigator.vibrate(40)}catch(e){}
   setStat('Photo prise',1);setTimeout(closeCam,280);
-  const k=Math.min(1,1600/Math.max(vw,vh));let src=c;
+  const k=Math.min(1,2400/Math.max(vw,vh));let src=c;
   if(k<1){src=cv(Math.round(vw*k),Math.round(vh*k));ctx(src).drawImage(c,0,0,src.width,src.height)}
   await addSrc(src,hint?hint.map(p=>[p[0]*k,p[1]*k]):null,true);
 }
